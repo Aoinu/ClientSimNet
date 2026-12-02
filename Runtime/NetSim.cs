@@ -56,6 +56,7 @@ namespace ClientSimNet
         Func<VRCPlayerApi> _oLocal; Func<bool> _oIsMaster; Func<GameObject, VRCPlayerApi> _oGetOwner;
         Func<VRCPlayerApi, GameObject, bool> _oIsOwner, _oPIsOwner;
         Action<VRCPlayerApi, Vector3, Quaternion> _oTp;
+        Action<VRCPlayerApi, bool> _oImm;
         Func<VRCPlayerApi, Component, Component> _oFindPO;
         readonly Dictionary<GameObject, int> _lastOwner = new Dictionary<GameObject, int>();
         readonly Dictionary<GameObject, NetSimPuppet> _pendingOwner = new Dictionary<GameObject, NetSimPuppet>(); // puppet already owns it on its own client
@@ -140,6 +141,9 @@ namespace ClientSimNet
             VRCPlayerApi._IsOwner = (pl, go) => IsOwnerOn(_oPIsOwner, pl, go);
             // their client teleports them; you see it when their next pose arrives
             VRCPlayerApi._TeleportTo = (pl, pos, rot) => { var w = Ctx; if (w != null && pl == w.Player) w.Puppet.Teleport(pos, rot); else _oTp?.Invoke(pl, pos, rot); };
+            // ClientSim throws for non-local players (crashes the puppet's Udon); on their own client it's legal, so no-op
+            _oImm = VRCPlayerApi._Immobilize;
+            VRCPlayerApi._Immobilize = (pl, on) => { var w = Ctx; if (w == null || pl != w.Player) _oImm?.Invoke(pl, on); };
             _oPos = VRCPlayerApi._GetPosition; _oRot = VRCPlayerApi._GetRotation;
             VRCPlayerApi._GetPosition = PosOf; VRCPlayerApi._GetRotation = RotOf;
             PatchIsLocal(true);
@@ -164,6 +168,7 @@ namespace ClientSimNet
             Networking._LocalPlayer = alive ? _oLocal : null; Networking._IsMaster = alive ? _oIsMaster : null; Networking._GetOwner = alive ? _oGetOwner : null;
             Networking._FindComponentInPlayerObjects = alive ? _oFindPO : null;
             Networking._IsOwner = alive ? _oIsOwner : null; VRCPlayerApi._IsOwner = alive ? _oPIsOwner : null; VRCPlayerApi._TeleportTo = alive ? _oTp : null;
+            VRCPlayerApi._Immobilize = alive ? _oImm : null;
             VRCPlayerApi._GetPosition = alive ? _oPos : null; VRCPlayerApi._GetRotation = alive ? _oRot : null;
             PatchIsLocal(false);
             HooksInstalled = false;
