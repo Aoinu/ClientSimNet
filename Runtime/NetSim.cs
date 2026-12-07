@@ -421,7 +421,8 @@ namespace ClientSimNet
         void SetState(UdonBehaviour ub, DataDictionary data)
         {
             foreach (var meta in ub.SyncMetadataTable.GetAllSyncMetadata())
-                if (data.ContainsKey(meta.Name)) ub.SetProgramVariable(meta.Name, _codec.Get(VarType(ub, meta.Name), data[meta.Name]));
+                // [VVBC patch] a never-assigned (null) synced array encodes as a Null token; VRChat sends no state for it, so leave the field as it is.
+                if (data.ContainsKey(meta.Name) && data[meta.Name].TokenType != TokenType.Null) ub.SetProgramVariable(meta.Name, _codec.Get(VarType(ub, meta.Name), data[meta.Name]));
         }
 
         // ---------------------------------------------------------------- network events
