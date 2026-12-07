@@ -60,6 +60,7 @@ namespace ClientSimNet
         Func<VRCPlayerApi, Component, Component> _oFindPO;
         readonly Dictionary<GameObject, int> _lastOwner = new Dictionary<GameObject, int>();
         readonly Dictionary<GameObject, NetSimPuppet> _pendingOwner = new Dictionary<GameObject, NetSimPuppet>(); // puppet already owns it on its own client
+        readonly Dictionary<GameObject, List<Action>> _afterOwner = new Dictionary<GameObject, List<Action>>(); // [VVBC patch] a pending owner's state waits for its transfer
         readonly Dictionary<(UdonBehaviour, string), double> _eventPacing = new Dictionary<(UdonBehaviour, string), double>();
         List<UdonBehaviour> _synced = new List<UdonBehaviour>();
         float _nextSerialize, _nextContinuous, _nextRefresh, _nextBandwidthWarn, _snapshotAt = -1;
@@ -406,6 +407,14 @@ namespace ClientSimNet
             var copy = UbIn(orig, to);
             if (!copy) { RemoteState[orig] = json; return; } // shared object: only your copy exists
             if (to != Transport.localId && WorldOfPlayer(to)?.Joined != true) return; // still loading; the join snapshot follows
+            // [VVBC patch] ownership is one global value here, set when the transfer reaches you; a new owner's state sent after its
+            // SetOwner must not reach another client ahead of that transfer (each client hears both from the same sender, in order)
+            if (to != from && _pendingOwner.TryGetValue(orig.gameObject, out var np) && np && np.Player.playerId == from)
+            {
+                if (!_afterOwner.TryGetValue(orig.gameObject, out var waiting)) _afterOwner[orig.gameObject] = waiting = new List<Action>();
+                waiting.Add(() => Receive(to, orig, json, sentAt, from));
+                return;
+            }
             if (OwnsOn(to, orig.gameObject))
             {
                 // continuous updates still in flight after a takeover are normal; a dropped manual sync is worth a warning
@@ -602,26 +611,37 @@ namespace ClientSimNet
             SendFromPuppet(puppet, "Owner", Channel.Reliable, 8, $"{puppet.Player.displayName} takes {Path(go)}", _ =>
             {
                 if (_pendingOwner.TryGetValue(go, out var p) && p == puppet) _pendingOwner.Remove(go);
-                if (!go || !Utilities.IsValid(puppet.Player)) return;
-                var owner = Networking.GetOwner(go);
-                if (owner != null && owner != puppet.Player && !AllowsOn(owner, go, puppet.Player))
+                try
                 {
-                    AddLog(LogType.Warning, $"{puppet.Player.displayName} asked for '{Path(go)}': {(owner.isLocal ? "your" : owner.displayName + "'s")} OnOwnershipRequest returned false, ownership denied.", go, owner.playerId);
-                    return;
-                }
-                var pickup = go.GetComponent<VRC_Pickup>();
-                if (pickup && Utilities.IsValid(pickup.currentPlayer) && pickup.currentPlayer.isLocal)
-                {
-                    if (pickup.DisallowTheft)
+                    if (!go || !Utilities.IsValid(puppet.Player)) return;
+                    var owner = Networking.GetOwner(go);
+                    if (owner != null && owner != puppet.Player && !AllowsOn(owner, go, puppet.Player))
                     {
-                        AddLog(LogType.Warning, $"{puppet.Player.displayName} tried to take '{go.name}' from your hand, but DisallowTheft is on.", go, puppet.Player.playerId);
+                        AddLog(LogType.Warning, $"{puppet.Player.displayName} asked for '{Path(go)}': {(owner.isLocal ? "your" : owner.displayName + "'s")} OnOwnershipRequest returned false, ownership denied.", go, owner.playerId);
                         return;
                     }
-                    ClientSimPickupHelper.ForceDrop(pickup);
+                    var pickup = go.GetComponent<VRC_Pickup>();
+                    if (pickup && Utilities.IsValid(pickup.currentPlayer) && pickup.currentPlayer.isLocal)
+                    {
+                        if (pickup.DisallowTheft)
+                        {
+                            AddLog(LogType.Warning, $"{puppet.Player.displayName} tried to take '{go.name}' from your hand, but DisallowTheft is on.", go, puppet.Player.playerId);
+                            return;
+                        }
+                        ClientSimPickupHelper.ForceDrop(pickup);
+                    }
+                    _origSetOwner(puppet.Player, go);
+                    onTransferred?.Invoke();
                 }
-                _origSetOwner(puppet.Player, go);
-                onTransferred?.Invoke();
+                finally { FlushAfterOwner(go); } // [VVBC patch] the pending owner's state may follow now
             }, 0, go);
+        }
+
+        void FlushAfterOwner(GameObject go)
+        {
+            if (!go || !_afterOwner.TryGetValue(go, out var waiting)) return;
+            _afterOwner.Remove(go);
+            foreach (var a in waiting) a();
         }
 
         /// <summary>OnOwnershipRequest evaluated on <paramref name="client"/>'s copy (their world runs their Udon).</summary>
