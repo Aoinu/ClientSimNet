@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine;
 using VRC.SDK3.ClientSim;
 using VRC.SDKBase;
@@ -157,11 +158,17 @@ namespace ClientSimNet
             if (rb && !rb.isKinematic) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
         }
 
+        // [VVBC patch] ClientSim gives every UdonBehaviour a ClientSimUdonHelper, a position-synced helper even when the
+        // behaviour does not synchronize its position: only a helper that syncs the position (VRCObjectSync, or an
+        // UdonBehaviour with SynchronizePosition) makes a remote pickup move for everyone.
+        static bool PositionSynced(GameObject go) =>
+            go.GetComponents<IClientSimPositionSyncable>().Any(s => !(s is ClientSimPositionSyncedHelperBase b) || b.SyncPosition);
+
         public void Grab(VRC_Pickup pickup)
         {
             if (!pickup) return;
             if (Held) Drop();
-            if (pickup.GetComponent<IClientSimPositionSyncable>() == null)
+            if (!PositionSynced(pickup.gameObject))
             {
                 // no VRCObjectSync: they pick up their own copy, nobody else sees it move
                 var mine = _net.GoIn(pickup.gameObject, Player.playerId);
