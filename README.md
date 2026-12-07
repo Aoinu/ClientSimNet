@@ -1,5 +1,14 @@
 # ClientSim Net
 
+> **VVBC fork.** This is a fork of [LogicCuteGuy/ClientSimNet](https://github.com/LogicCuteGuy/ClientSimNet) 0.1.3 with fixes found while testing VVBC. Install it from git:
+> `https://github.com/Aoinu/ClientSimNet.git#0.1.3-vvbc.1` (instead of the VPM listing, which serves the original package under the same id).
+>
+> Changes from 0.1.3:
+> - A synced field whose state is a Null token (a never-assigned array) is left as it is, as in VRChat.
+> - A new owner's state waits on another client until the ownership transfer reaches it (no false "ownership race" drop).
+> - A puppet grabbing a pickup without position sync takes its own copy: ClientSim's `ClientSimUdonHelper` no longer counts as position sync.
+> - A puppet's own held copy follows its right hand bone.
+
 Multiplayer network simulator for VRChat's **ClientSim**. Test networked UdonSharp in one Unity editor, before you upload.
 
 Stock ClientSim has no latency, no `OnDeserialization`, and runs `Owner`/`Others` events locally, so most networking bugs stay hidden. ClientSim Net adds **remote puppet players**, each with their own copy of the world, and sends everything through a simulated network.
