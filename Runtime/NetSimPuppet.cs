@@ -143,7 +143,13 @@ namespace ClientSimNet
             if (!Held) return;
             if (_heldLocalOnly) // in their own world, where they really are (no latency)
             {
-                Held.transform.SetPositionAndRotation(_simPos + _simRot * new Vector3(0.25f, 1.1f, 0.35f), _simRot);
+                // [VVBC patch] in their hand (a held pickup follows the hand bone), measured on the body you see
+                // and placed on the body where they really are; the fixed offset only when there is no hand.
+                Vector3 bone = Utilities.IsValid(Player) ? Player.GetBonePosition(HumanBodyBones.RightHand) : Vector3.zero;
+                Vector3 own = bone != Vector3.zero
+                    ? _simPos + _simRot * (Quaternion.Inverse(transform.rotation) * (bone - transform.position))
+                    : _simPos + _simRot * new Vector3(0.25f, 1.1f, 0.35f);
+                Held.transform.SetPositionAndRotation(own, _simRot);
                 return;
             }
             if (!Utilities.IsValid(Player) || Networking.GetOwner(Held.gameObject) != Player)
